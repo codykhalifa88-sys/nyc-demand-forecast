@@ -83,8 +83,16 @@ def _lag(hours: int) -> FeatureDef:
 
 
 def _roll(agg: str, window: int, offset: int = AVAILABILITY_LAG_HOURS) -> FeatureDef:
+    # The offset must appear in the name whenever it is not the default.
+    # Omitting it collided roll_mean_24h@offset=1 with roll_mean_24h@offset=168:
+    # two genuinely different features sharing one column name. DuckDB permits
+    # duplicate output column names, so the SELECT succeeded, fetchnumpy() kept
+    # only one of them, and the "same hour last week" rolling mean silently
+    # never reached the model. Caught by the registry's duplicate check, not by
+    # anything upstream -- hence validate_feature_names() below.
+    suffix = "" if offset == AVAILABILITY_LAG_HOURS else f"_off{offset}h"
     return FeatureDef(
-        name=f"roll_{agg}_{window}h", source="demand_hourly", column="rides", agg=agg,
+        name=f"roll_{agg}_{window}h{suffix}", source="demand_hourly", column="rides", agg=agg,
         offset_hours=offset, window_hours=window,
     )
 
@@ -115,3 +123,24 @@ DEFAULT_FEATURES: tuple[FeatureDef, ...] = (
 
 def max_lookback(features: tuple[FeatureDef, ...] = DEFAULT_FEATURES) -> int:
     return max(f.max_lookback_hours for f in features)
+
+
+def validate_feature_names(features: tuple[FeatureDef, ...] = DEFAULT_FEATURES) -> None:
+    """Fails on duplicate feature names.
+
+    Duplicates are silent everywhere they matter: DuckDB happily emits two
+    columns with the same name, and a dict-based fetch keeps only one. The
+    feature is then absent from the model with no error anywhere. Called at
+    import time below so a bad spec cannot be used at all.
+    """
+    from collections import Counter
+
+    dupes = [n for n, c in Counter(f.name for f in features).items() if c > 1]
+    if dupes:
+        raise ValueError(
+            f"duplicate feature names: {dupes}. Two FeatureDefs sharing a name "
+            f"collide into one column and one of them silently disappears."
+        )
+
+
+validate_feature_names()

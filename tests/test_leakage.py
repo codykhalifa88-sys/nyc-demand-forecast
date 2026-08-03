@@ -251,3 +251,23 @@ def test_poisoning_guard_detects_a_real_leak(con):
 
     assert after != before, "a genuinely leaking query went undetected -- guard 2 proves nothing"
     assert any(v == 999999999 for _, v in after), "the poison should surface in the feature"
+
+
+def test_feature_names_are_unique():
+    """Regression test for a real collision.
+
+    `roll_mean_24h` at offset=1 and at offset=168 were two different features
+    sharing one name. DuckDB permits duplicate output column names, so nothing
+    upstream complained -- the SELECT succeeded, a dict-based fetch kept one of
+    them, and the second feature silently never reached the model. It surfaced
+    only when the registry rejected the manifest for duplicate feature_order.
+    """
+    from collections import Counter
+
+    from features.spec import DEFAULT_FEATURES, validate_feature_names
+
+    names = [f.name for f in DEFAULT_FEATURES]
+    dupes = [n for n, c in Counter(names).items() if c > 1]
+    assert not dupes, f"colliding feature names: {dupes}"
+    assert len(set(names)) == len(DEFAULT_FEATURES)
+    validate_feature_names()
