@@ -1,0 +1,47 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Unit tests
+        run: pytest tests/ -v
+
+  package-lambda:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Builds the serving artifact on every push, so a dependency change that
+      # breaks the 250MB Lambda limit fails here rather than at deploy time.
+      # The naive `pip install lightgbm numpy` build is 273MB and would exceed
+      # it -- see docs/evidence/02.
+      - name: Build Lambda package
+        run: bash scripts/package_lambda.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lambda-package
+          path: build/lambda.zip
+          retention-days: 7

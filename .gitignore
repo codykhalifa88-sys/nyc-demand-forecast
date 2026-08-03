@@ -1,0 +1,27 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Raw and curated data are reproducible from ingestion/ -- do not commit ~3GB.
+data/
+
+# Training runs produce artifacts; the registry is the durable record.
+runs/
+build/
+*.zip
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+
+# NOT ignored, deliberately: docs/evidence/
+# The flagship repo in this portfolio gitignores logs/, which is exactly why its
+# "S3 -> Snowflake -> dbt" claim turned out to be unverifiable after the fact.
+# Evidence that the pipeline actually ran is the point, so it is tracked.
+
+# Terraform binary is fetched by scripts/fetch_terraform.sh, not vendored:
+# it is 112MB and GitHub hard-rejects files over 100MB.
+bin/

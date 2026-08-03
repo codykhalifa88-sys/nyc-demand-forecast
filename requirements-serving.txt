@@ -1,0 +1,13 @@
+# The Lambda's dependency closure, deliberately kept separate from
+# requirements.txt. scikit-learn is NOT here: it is only needed for LightGBM's
+# LGBMRegressor sklearn-API wrapper, and the serving path uses Booster directly.
+# Excluding it saves ~50MB and is the difference between fitting Lambda's 250MB
+# unzipped limit and blowing through it -- see docs/evidence/02.
+#
+# scipy and narwhals are NOT optional despite looking like they should be:
+# lightgbm/basic.py has a bare `import scipy.sparse` and (in 4.7) `import narwhals`,
+# neither guarded. Installing with --no-deps and omitting them fails at import.
+lightgbm>=4.7
+numpy>=2.0
+scipy>=1.14
+narwhals>=1.0
