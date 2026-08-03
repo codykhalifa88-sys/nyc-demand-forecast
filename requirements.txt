@@ -1,4 +1,12 @@
 duckdb>=1.5
+# Not a direct import anywhere in this repo, but DuckDB needs it to materialise
+# TIMESTAMPTZ values into Python objects -- every timezone-aware query fails
+# with "Required module 'pytz' failed to import" without it. It was present on
+# the development machine only because an unrelated sibling project had
+# installed dbt-core (which requires pytz) globally, so the whole DST test
+# suite passed locally and failed on the first clean CI run. Declared
+# explicitly so the environment is reproducible rather than accidental.
+pytz>=2024.1
 pyarrow>=18
 numpy>=2.0
 lightgbm>=4.7
