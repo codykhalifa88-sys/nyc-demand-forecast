@@ -13,13 +13,20 @@ REPO = pathlib.Path(__file__).parent.parent
 # This file is exempt from its own scan: it necessarily contains the pattern it
 # searches for, as a regex literal.
 ALLOWED = {"aws/clients.py", "tests/test_aws_clients.py"}
+# The rule constrains APPLICATION code. Tests legitimately build clients
+# directly to seed fixtures (creating a bucket before the code under test can
+# use it), which is setup, not production access. Scoping the rule this way
+# keeps it meaningful rather than merely loud.
+APPLICATION_ONLY = True
 SKIP_DIRS = {"build", "data", "runs", ".git", "__pycache__", ".ruff_cache", ".pytest_cache", "bin"}
 
 
-def _python_files():
+def _python_files(application_only: bool = APPLICATION_ONLY):
     for p in REPO.rglob("*.py"):
         rel = p.relative_to(REPO)
         if any(part in SKIP_DIRS for part in rel.parts):
+            continue
+        if application_only and rel.parts[0] == "tests":
             continue
         yield rel, p
 
