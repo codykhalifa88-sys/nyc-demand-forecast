@@ -24,6 +24,27 @@ jobs:
       - name: Unit tests
         run: pytest tests/ -v
 
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # fmt + validate need no credentials and no backend, so IaC gets the same
+      # every-push checking as the Python does. Sibling projects in this
+      # portfolio have .tf files that CI never looks at.
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: Format check
+        run: terraform -chdir=infra fmt -check -recursive
+
+      - name: Validate
+        run: |
+          terraform -chdir=infra init -backend=false -input=false
+          terraform -chdir=infra validate
+
   package-lambda:
     runs-on: ubuntu-latest
     steps:
