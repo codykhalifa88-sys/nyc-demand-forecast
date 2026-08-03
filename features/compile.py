@@ -21,6 +21,7 @@ through as a passthrough column for the later label join. It never appears
 inside a feature expression, which the static guard asserts.
 """
 
+from features.calendar import CALENDAR_FEATURES, sql_expressions
 from features.spec import AVAILABILITY_LAG_HOURS, DEFAULT_FEATURES, FeatureDef, max_lookback
 
 _AGG_SQL = {
@@ -67,6 +68,10 @@ def compile_features_sql(
     # produce a column of NULLs.
     lookback = max_lookback(features)
     exprs = ",\n    ".join(_feature_expr(f) for f in features)
+    # Calendar features read target_hour's TIMESTAMP, which is known at
+    # prediction time -- see features/calendar.py. They are grouped by, not
+    # aggregated, since they are constant within a (zone, target_hour) row.
+    cal = ",\n    ".join(sql_expressions("target_hour"))
 
     return f"""\
 WITH spine AS (
@@ -96,10 +101,24 @@ SELECT
     zone_id,
     target_hour,
     as_of,
-    {exprs}
+    {exprs},
+    {cal}
 FROM visible
 GROUP BY zone_id, target_hour, as_of"""
 
 
 def feature_names(features: tuple[FeatureDef, ...] = DEFAULT_FEATURES) -> list[str]:
+    """Model input order: lag/rolling features first, then calendar.
+
+    Order is part of the serving contract -- LightGBM predicts positionally --
+    so this is the single definition both training and the manifest use.
+    """
+    return [f.name for f in features] + list(CALENDAR_FEATURES)
+
+
+def demand_feature_names(features: tuple[FeatureDef, ...] = DEFAULT_FEATURES) -> list[str]:
+    """Only the features derived from the demand source.
+
+    The static leakage guard checks these -- calendar features legitimately
+    reference target_hour and must be excluded from that assertion."""
     return [f.name for f in features]

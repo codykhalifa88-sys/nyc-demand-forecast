@@ -35,7 +35,7 @@ import sqlglot
 from sqlglot import exp
 
 from curation.engine import connect
-from features.compile import compile_features_sql, feature_names
+from features.compile import compile_features_sql, demand_feature_names, feature_names
 from features.spec import AVAILABILITY_LAG_HOURS, DEFAULT_FEATURES, FeatureDef
 
 HORIZON = 1
@@ -113,16 +113,48 @@ def test_static_source_table_is_read_exactly_once():
     assert real_tables.count("demand_hourly") == 1, f"read more than once: {real_tables}"
 
 
-def test_static_target_hour_never_appears_inside_a_feature_expression():
+def test_static_target_hour_never_appears_inside_a_demand_feature():
+    """Demand features must not touch target_hour; calendar features may.
+
+    The distinction is timestamp vs value. Knowing WHICH hour you are
+    forecasting is the question and is always available; knowing how many rides
+    it contained is the answer. So `cal_hour_of_week` reading target_hour is
+    correct, and `lag_1h` doing so would be leakage. A blanket identifier ban
+    would be simpler and would forbid the one legitimate use.
+    """
     tree = sqlglot.parse_one(compile_features_sql(HORIZON), read="duckdb")
     outer = tree.find(exp.Select)
+    checked = 0
     for projection in outer.expressions:
         if not isinstance(projection, exp.Alias):
             continue
-        if projection.alias not in feature_names():
-            continue  # passthrough columns may reference it
+        if projection.alias not in demand_feature_names():
+            continue
         referenced = {c.name for c in projection.find_all(exp.Column)}
         assert "target_hour" not in referenced, f"{projection.alias} references target_hour"
+        checked += 1
+    assert checked == len(demand_feature_names())
+
+
+def test_calendar_features_use_only_the_target_timestamp_not_the_source():
+    """Calendar features must never touch the demand columns.
+
+    They are allowed target_hour precisely because they read no measured value.
+    If one reached for `rides`, it would be a demand feature wearing a calendar
+    name and would escape the guard above.
+    """
+    from features.calendar import CALENDAR_FEATURES
+
+    tree = sqlglot.parse_one(compile_features_sql(HORIZON), read="duckdb")
+    outer = tree.find(exp.Select)
+    seen = 0
+    for projection in outer.expressions:
+        if isinstance(projection, exp.Alias) and projection.alias in CALENDAR_FEATURES:
+            cols = {c.name for c in projection.find_all(exp.Column)}
+            assert "rides" not in cols, f"{projection.alias} reads the demand column"
+            assert cols <= {"target_hour"}, f"{projection.alias} reads unexpected columns: {cols}"
+            seen += 1
+    assert seen == len(CALENDAR_FEATURES)
 
 
 def test_static_every_feature_window_is_anchored_to_as_of():
@@ -131,14 +163,14 @@ def test_static_every_feature_window_is_anchored_to_as_of():
     outer = tree.find(exp.Select)
     n_filters = 0
     for projection in outer.expressions:
-        if isinstance(projection, exp.Alias) and projection.alias in feature_names():
+        if isinstance(projection, exp.Alias) and projection.alias in demand_feature_names():
             filters = list(projection.find_all(exp.Filter))
             assert filters, f"{projection.alias} has no FILTER clause"
             for f in filters:
                 cols = {c.name for c in f.find_all(exp.Column)}
                 assert "as_of" in cols, f"{projection.alias} window not anchored to as_of"
             n_filters += 1
-    assert n_filters == len(DEFAULT_FEATURES)
+    assert n_filters == len(DEFAULT_FEATURES)  # calendar features have no FILTER
 
 
 def test_spec_rejects_a_feature_reading_inside_the_availability_lag():
