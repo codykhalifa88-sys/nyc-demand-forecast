@@ -85,11 +85,18 @@ def _lag(hours: int) -> FeatureDef:
 def _roll(agg: str, window: int, offset: int = AVAILABILITY_LAG_HOURS) -> FeatureDef:
     # The offset must appear in the name whenever it is not the default.
     # Omitting it collided roll_mean_24h@offset=1 with roll_mean_24h@offset=168:
-    # two genuinely different features sharing one column name. DuckDB permits
-    # duplicate output column names, so the SELECT succeeded, fetchnumpy() kept
-    # only one of them, and the "same hour last week" rolling mean silently
-    # never reached the model. Caught by the registry's duplicate check, not by
-    # anything upstream -- hence validate_feature_names() below.
+    # two genuinely different features sharing one column name.
+    #
+    # The failure was quiet in an instructive way. DuckDB does not reject
+    # duplicate output columns -- it auto-suffixes the second to
+    # `roll_mean_24h_1`. But feature_names() still returned `roll_mean_24h`
+    # TWICE, so the matrix builder read that one column twice and never read
+    # `roll_mean_24h_1` at all. The model trained on a duplicated column and the
+    # same-hour-last-week rolling mean simply never existed for it.
+    #
+    # Nothing upstream complained. It surfaced only when the registry refused a
+    # manifest whose feature_order contained duplicates -- hence
+    # validate_feature_names() below, which now runs at import.
     suffix = "" if offset == AVAILABILITY_LAG_HOURS else f"_off{offset}h"
     return FeatureDef(
         name=f"roll_{agg}_{window}h{suffix}", source="demand_hourly", column="rides", agg=agg,
