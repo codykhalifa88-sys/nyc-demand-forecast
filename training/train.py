@@ -137,7 +137,7 @@ def run_backtest(
                 "bias": metrics.bias(yev, pred),
                 "train_seconds": round(time.time() - t0, 1),
             }
-            log.info("%s lgbm_q%.2f: MASE %.4f  cost $%,.0f",
+            log.info("%s lgbm_q%.2f: MASE %.4f  cost $%.0f",
                      split.name, q, row[f"lgbm_q{q}"]["mase"], row[f"lgbm_q{q}"]["cost"])
 
         del Xtr, Xev
